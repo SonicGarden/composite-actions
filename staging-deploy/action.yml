@@ -75,11 +75,10 @@ runs:
         _このPRは自動生成されました_
         EOF
 
-        # NOTE: auto-deploy stagingラベルが存在しない場合は作成
-        if ! gh label list --search "auto-deploy staging" --json name --jq '.[].name' | grep -q "auto-deploy staging"; then
-          echo "auto-deploy stagingラベルが存在しないため作成します"
-          gh label create "auto-deploy staging" --color "0e8a16" --description "自動デプロイPR用のラベル"
-        fi
+        # NOTE: auto-deploy stagingラベルを冪等に作成（既存なら色・説明を上書き）。
+        #       `gh label list | grep -q` で存在判定すると、grep の早期終了で gh が SIGPIPE を受け
+        #       pipefail により誤判定 → 既存ラベルの create で失敗する間欠障害があったため --force を使う。
+        gh label create "auto-deploy staging" --color "0e8a16" --description "自動デプロイPR用のラベル" --force
 
         # NOTE: 現在の日時を取得してPRタイトルに含める
         current_date=$(date '+%Y-%m-%d %H:%M')
