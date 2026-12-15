@@ -12,7 +12,6 @@ GitHub Actionsで使用するComposite Actionsのコレクション
 - [claude-review-cli](claude-review-cli/README.md) - @aki77/claude-code-review CLI で PR を自動コードレビュー
 - [extract-event-text](extract-event-text/README.md) - GitHubイベントタイプに応じてテキストを抽出
 - [get-user-secret-key](get-user-secret-key/README.md) - ユーザー名を取得し、Secretキーを動的に検索
-- [heroku-deploy-notify](heroku-deploy-notify/README.md) - Heroku デプロイの完了/失敗を検知して PR にコメント
 - [license-finder](license-finder/README.md) - ライセンスチェックと承認済みライセンスの管理
 - [pr-review-guide](pr-review-guide/README.md) - PR ごとの初見レビュアー向け解説ページを Claude で生成し PR 本文へ追記（generate / publish）（非推奨: pr-story へ移行）
 - [pr-story](pr-story/README.md) - PR の差分を章立てした解説を Claude で生成し sticky コメントとして投稿（generate / publish）
