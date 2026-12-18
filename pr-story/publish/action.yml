@@ -1,12 +1,13 @@
 name: 'PR Story (publish)'
-description: 'generate が作った story.json を検証・render し、PR の sticky コメントとして投稿・更新する'
+description: 'generate が作った story.json を検証・render し、PR アーティファクトとして公開・更新する'
 
-# generate action が artifact に置いた story.json を検証し、PR の sticky コメントとして
-# 投稿・更新する composite action。Claude を動かさない書き込み専用ジョブで使う
+# generate action が artifact に置いた story.json を検証して HTML に render し、PR アーティファクト
+# (名前 pr-story)として公開・更新する composite action。Claude を動かさない書き込み専用ジョブで使う
 # (generate は読み取り専用ジョブで使う)。
 #
 # 必要な権限: contents: read / pull-requests: write(呼び出し側 job の permissions で与える)。
-# PR へのコメント(issues comments API)の書き込みは pull-requests: write だけで足りる。
+# PR アーティファクトの書き込みには pull-requests: write を使う(PR へのコメントは書かない)。
+# contents: write は添付ファイルのアップロードにだけ要るので付けない(HTML のみを公開する)。
 # ラベルは使わないので issues: write は付けない。このジョブでは Claude を動かさないので、
 # 書き込み権限を信頼できないテキストの読み手に渡すことにはならない。
 #
@@ -48,10 +49,22 @@ runs:
       run: |
         set -euo pipefail
         gh --version
-        gh skill install aki77/skills github/pr-story --agent claude-code --scope user --pin 7fb5a93f347bf780459b2cf68ac00369ce3cb422 --force
+        gh skill install aki77/skills github/pr-story --agent claude-code --scope user --pin aef4f9745d929f8e0c731a75c8465a434c32ca0a --force
         script="$HOME/.claude/skills/pr-story/scripts/pr-story.mjs"
         test -f "$script"
         echo "script=${script}" >> "$GITHUB_OUTPUT"
+
+    # NOTE: 拡張の --pin は Dependabot の管理外なので手動で更新する。PR アーティファクトは公開
+    #       プレビュー機能で、拡張の挙動が変わりうるため、更新時は README の記述と合わせて確認する。
+    # NOTE: 公開は github-actions[bot](GITHUB_TOKEN)の名前で行われる。同名(pr-story)のアーティファクトが
+    #       あれば更新、なければ作成になる。
+    - name: Install gh-pr-artifact extension
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: |
+        set -euo pipefail
+        gh extension install github/gh-pr-artifact --pin v0.5.1
 
     # NOTE: artifact 名 pr-story-${{ github.run_id }} は generate/action.yml の Upload story.json と
     #       必ず一致させること。
@@ -71,8 +84,10 @@ runs:
     #       警告だけ出して正常終了する。
     # NOTE: 1 つの run: にまとめているのは、スクリプトの JSON 出力から取り出した dir / head を
     #       シェル変数のまま扱い、${{ }} 展開や $GITHUB_OUTPUT を経由させないため。
-    #       head 移動の再検査・既存コメントの PATCH と新規 POST の切り替えは post が行う。
-    - name: Validate, render and post
+    #       render の標準出力の story_html を jq で取り、gh pr-artifact publish に渡す。
+    # NOTE: 公開に失敗すると拡張が非 0 で終わるので、set -e で step も落ちる。--commit には generate の
+    #       head_sha を渡し、生成元のコミットに紐づける。
+    - name: Validate, render and publish
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
@@ -86,10 +101,13 @@ runs:
         dir=$(jq -r .dir <<< "$prep")
         head=$(jq -r .head <<< "$prep")
         if [[ "$head" != "$HEAD_SHA" ]]; then
-          echo "::warning::generate の後に PR の head が動きました(${HEAD_SHA:0:7} -> ${head:0:7})。新しい run に任せて投稿しません。"
+          echo "::warning::generate の後に PR の head が動きました(${HEAD_SHA:0:7} -> ${head:0:7})。新しい run に任せて公開しません。"
           exit 0
         fi
         cp "$STORY_JSON" "$dir/story.json"
         node "$SCRIPT" validate --dir "$dir"
-        node "$SCRIPT" render --dir "$dir"
-        node "$SCRIPT" post --dir "$dir"
+        rendered=$(node "$SCRIPT" render --dir "$dir")
+        html=$(jq -r .story_html <<< "$rendered")
+        result=$(gh pr-artifact publish "$PR_URL" --name pr-story --type embedded_html \
+          --commit "$HEAD_SHA" --body-file "$html")
+        echo "publish: ${result}"

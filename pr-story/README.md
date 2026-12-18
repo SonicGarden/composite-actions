@@ -1,21 +1,21 @@
 # pr-story
 
-PR の差分を章立てした sticky コメントを Claude に生成させ、PR へ投稿・更新する composite action のセットです。`aki77/skills` の `pr-story` スキルでコメントを生成し、`/story` PR コメントによる再生成に対応しています。
+PR の差分を章立てした解説を Claude に生成させ、PR アーティファクト（HTML）として公開・更新する composite action のセットです。`aki77/skills` の `pr-story` スキルで生成し、`/story` PR コメントによる再生成に対応しています。
 
-Claude は PR 本文・コミットメッセージ・issue 本文という作成者が自由に書けるテキストを読むため、Claude を動かすジョブに書き込みトークンを渡さないことが前提です。そこで権限を分けるために 2 ジョブ構成（generate: 読み取り専用で Claude を実行して `story.json` だけを artifact にする、publish: Claude を動かさずに検証・render・投稿する）にしています。composite action は 1 ジョブ内でしか動かないため、ジョブごとに 1 つずつ、計 2 つの action に分かれています。
+Claude は PR 本文・コミットメッセージ・issue 本文という作成者が自由に書けるテキストを読むため、Claude を動かすジョブに書き込みトークンを渡さないことが前提です。そこで権限を分けるために 2 ジョブ構成（generate: 読み取り専用で Claude を実行して `story.json` だけを artifact にする、publish: Claude を動かさずに検証・render し、PR アーティファクトとして公開する）にしています。composite action は 1 ジョブ内でしか動かないため、ジョブごとに 1 つずつ、計 2 つの action に分かれています。
 
 ```mermaid
 flowchart LR
   G["generate action in generate job read only"] -- "outputs" --> P["publish action in publish job write"]
   G --> A["artifact story.json"]
   A --> P
-  P --> C["sticky comment on PR"]
+  P --> C["PR artifact pr-story"]
 ```
 
 | action | 役割 |
 |---|---|
-| `pr-story/generate` | PR の解決 → head SHA を checkout → スキルをインストール → 差分が前回から変わったか確認 → Claude で `story.json` を生成 → 検証 → artifact としてアップロード |
-| `pr-story/publish` | スキルをインストール → artifact の `story.json` をダウンロード → 検証・render → sticky コメントを投稿・更新 |
+| `pr-story/generate` | PR の解決 → head SHA を checkout → スキルをインストール → Claude で `story.json` を生成 → 検証 → artifact としてアップロード |
+| `pr-story/publish` | スキルと `gh pr-artifact` 拡張をインストール → artifact の `story.json` をダウンロード → 検証・render → PR アーティファクトを公開・更新 |
 
 ## 使用方法
 
@@ -97,8 +97,8 @@ jobs:
     if: ${{ needs.generate.outputs.generated == 'true' }}
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 5
-    # NOTE: PR へのコメントの書き込みは pull-requests: write だけで足りる（ラベルは使わないので
-    #       issues: write は不要）。このジョブでは Claude を動かさない。
+    # NOTE: PR アーティファクトの書き込みは pull-requests: write だけで足りる（添付のアップロードに
+    #       だけ要る contents: write や、ラベル用の issues: write は不要）。このジョブでは Claude を動かさない。
     permissions:
       contents: read
       pull-requests: write
@@ -116,7 +116,9 @@ jobs:
 - checkout は PR の head SHA を `persist-credentials: false` で行い、トークンを `.git/config` に残しません
 - generate ジョブの読み取り専用の保証は、呼び出し側ジョブの `permissions:` が担います（composite action は permissions を持てません）。`contents` / `pull-requests` / `issues` は `read` のみにし、`id-token: write` は付けないでください
 - 認証情報が無い場合（fork の PR など）、generate は何もせず成功し、publish はスキップされます。生成に失敗した場合も警告のみで成功し、次の push で再挑戦されます
-- diff が前回の生成から変わっていない場合、`pull_request` 経路では Claude を起動せずに終了します。`/story` コメント経路は明示的な再生成依頼なので常に実行します
+- push と `/story` のたびに Claude を実行して作り直します（前回の story は引き継ぎません）
+- PR アーティファクトは公開プレビュー機能です。`github-actions[bot]` の名前で、名前 `pr-story`・PR の head コミットに紐づいて作られ、push のたびに同じアーティファクトが更新されます。`gh pr-artifact` 拡張は publish の中で `--pin` 付きでインストールしており、Dependabot の管理外なので手動で更新してください
+- 以前の sticky コメントは削除されません。必要なら手動で削除してください
 - generate と publish の `artifact` 名は `pr-story-<run_id>` で、同一ワークフロー run 内で受け渡します。artifact には `story.json` だけを入れ、publish 側で検証してから使います
 - スキルの pin SHA は generate / publish の両方に書かれています。Dependabot の管理外なので手動で更新し、必ず両方を同期してください。更新時は `SKILL.md` の `allowed-tools` と generate の `--allowedTools` が一致しているか確認してください
 - トリガーの `types` に `edited` は入れないでください（publish は PR 本文を編集しないのでループはしませんが、本文を編集するたびに無駄に起動します）
@@ -135,7 +137,7 @@ jobs:
 
 ### 出力パラメータ
 
-- `generated`: `story.json` が生成され、artifact にアップロードされたか（`true` / `false`。認証情報が無いときや、diff が前回から変わっていないときも `false`）
+- `generated`: `story.json` が生成され、artifact にアップロードされたか（`true` / `false`。認証情報が無いときも `false`）
 - `pr_number`: 対象 PR の番号
 - `head_sha`: 対象 PR の head SHA
 
@@ -165,13 +167,12 @@ jobs:
 
 ## 機能
 
-- `aki77/skills` の `pr-story` スキルで、PR の差分を章立てした sticky コメントを生成・更新（再実行しても重複しない）
+- `aki77/skills` の `pr-story` スキルで、PR の差分を章立てした解説を HTML の PR アーティファクトとして生成・公開（同じ名前のアーティファクトを更新するので重複しない）
 - Claude を動かす generate ジョブは読み取り専用トークンで実行し、書き込みは Claude が動かない publish ジョブに隔離
-- Claude 由来の入力は検証を通る `story.json` だけで、diff・リンク・投稿先・Markdown は publish 側でスクリプトから作り直す
-- diff が前回から変わっていなければ Claude を起動せずにスキップ
+- Claude 由来の入力は検証を通る `story.json` だけで、diff・リンク・公開先・HTML は publish 側でスクリプトから作り直す
 - PR コメントで `/story` と投稿すると再生成（OWNER / MEMBER / COLLABORATOR のみ）
 - ドラフト PR、`[skip story]` を含むタイトル、Dependabot 起点の PR は自動的にスキップ
-- generate の後に PR の head が動いた場合は、警告のみ出して投稿せず、新しい run に任せる
+- generate の後に PR の head が動いた場合は、警告のみ出して公開せず、新しい run に任せる
 
 ## pr-review-guide からの移行
 
@@ -180,6 +181,6 @@ jobs:
 - コマンドが `/guide` から `/story`、スキップ指定が `[skip guide]` から `[skip story]` に変わります
 - `review-guide-done` ラベルによる二重生成の防止は不要です。ラベルの条件を generate ジョブの `if:` に書く必要はありません
 - publish の `issues: write` は不要です（`contents: read` と `pull-requests: write` のみ）
-- HTML artifact と PR 本文の upsert の代わりに、PR の sticky コメントを投稿・更新します
+- HTML artifact と PR 本文の upsert の代わりに、PR アーティファクトを公開・更新します
 - 既存 PR の本文にある pr-review-guide のブロックは自動では削除されません。必要なら手動で取り除いてください
 - artifact は `story.json` のみで保持日数も固定のため、`retention_days` の入力はありません
