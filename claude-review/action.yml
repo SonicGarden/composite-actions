@@ -329,7 +329,7 @@ runs:
           - 既に存在しないコードや、過去のコミットで修正済みの内容については指摘しないでください
 
           **API検証ルール:**
-          - フレームワークやライブラリのAPIについて指摘する際は、必ず事前にcontext7 MCPツール（`mcp__context7__resolve-library-id`と`mcp__context7__get-library-docs`）を使用して正確性を検証してください
+          - フレームワークやライブラリのAPIについて指摘する際は、必ず事前にcontext7 MCPツール（`mcp__context7__resolve-library-id`と`mcp__context7__query-docs`）を使用して正確性を検証してください
           - 検証できない場合は、推測に基づく指摘を避け、確認可能な事実のみをレビューコメントに含めてください
           - これにより、誤った情報（ハルシネーション）によるレビューを防止します
 
@@ -419,5 +419,5 @@ runs:
         use_sticky_comment: true
         claude_args: |
           ${{ inputs.model != '' && format('--model {0}', inputs.model) || '' }}
-          --allowedTools "mcp__github_comment__update_claude_comment,mcp__github__create_pending_pull_request_review,mcp__github__add_comment_to_pending_review,mcp__github__submit_pending_pull_request_review,mcp__github__get_pull_request_diff,mcp__github__get_pull_request_files,mcp__context7__resolve-library-id,mcp__context7__get-library-docs"
-          --mcp-config '{"mcpServers": {"context7": {"type": "sse", "url": "https://mcp.context7.com/sse"}}}'
+          --allowedTools "mcp__github_comment__update_claude_comment,mcp__github__create_pending_pull_request_review,mcp__github__add_comment_to_pending_review,mcp__github__submit_pending_pull_request_review,mcp__github__get_pull_request_diff,mcp__github__get_pull_request_files,mcp__context7__resolve-library-id,mcp__context7__query-docs"
+          --mcp-config '{"mcpServers": {"context7": {"type": "http", "url": "https://mcp.context7.com/mcp"}}}'
