@@ -40,7 +40,7 @@ runs:
     # NOTE: 書き込み権限を持つジョブで使うサードパーティ action なので SHA で固定する
     - name: Create pull request
       id: cpr
-      uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
+      uses: peter-evans/create-pull-request@e5b5aa8e18f676760a46ca8f5678522165749f77 # v8.1.5
       with:
         branch: update-ruby-version
         title: "chore: .ruby-version を ${{ inputs.version }} に更新"
